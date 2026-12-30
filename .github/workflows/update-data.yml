@@ -2,7 +2,7 @@ name: Вечерно обновяване на данните
 
 on:
   schedule:
-    - cron: "0 16,17 * * *"
+    - cron: "17 16,17 * * *"
   workflow_dispatch: {}
   push:
     paths:
