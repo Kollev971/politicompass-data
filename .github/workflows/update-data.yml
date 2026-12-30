@@ -1,0 +1,70 @@
+name: Вечерно обновяване на данните
+
+on:
+  schedule:
+    - cron: "0 16,17 * * *"
+  workflow_dispatch: {}
+  push:
+    paths:
+      - ".github/workflows/update-data.yml"
+      - "scripts/**"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-data
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Само в 19:xx София
+        id: gate
+        run: |
+          if [ "${{ github.event_name }}" != "schedule" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          elif [ "$(TZ=Europe/Sofia date +%H)" = "19" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.gate.outputs.run == 'true'
+      - uses: actions/setup-node@v4
+        if: steps.gate.outputs.run == 'true'
+        with:
+          node-version: "22"
+      - name: Подреди файловете
+        if: steps.gate.outputs.run == 'true'
+        run: |
+          mkdir -p src/data
+          cp bills-index.json kontrol-index.json parliament-snapshot.json open-tenders.json src/data/
+      - name: Законопроекти
+        if: steps.gate.outputs.run == 'true'
+        run: node scripts/update-bills-index.mjs
+      - name: Парламентарен контрол
+        if: steps.gate.outputs.run == 'true'
+        run: node scripts/update-kontrol-index.mjs
+      - name: Snapshot
+        if: steps.gate.outputs.run == 'true'
+        run: node scripts/update-parliament-snapshot.mjs
+      - name: Отворени поръчки
+        if: steps.gate.outputs.run == 'true'
+        run: node scripts/update-open-tenders.mjs
+      - name: Качи само ако има промяна
+        if: steps.gate.outputs.run == 'true'
+        run: |
+          cp src/data/bills-index.json src/data/kontrol-index.json src/data/parliament-snapshot.json src/data/open-tenders.json .
+          rm -rf src
+          if git diff --quiet -- bills-index.json kontrol-index.json parliament-snapshot.json open-tenders.json; then
+            echo "Няма промяна"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add bills-index.json kontrol-index.json parliament-snapshot.json open-tenders.json
+          git commit -m "Автоматично обновяване на данните"
+          git push
